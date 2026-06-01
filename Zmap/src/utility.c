@@ -1,0 +1,123 @@
+/*
+ * ZMap Copyright 2013 Regents of the University of Michigan
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not
+ * use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+#include <string.h>
+#include <arpa/inet.h>
+
+#include "state.h"
+#include "utility.h"
+#include "../lib/logger.h"
+#include "../lib/ipaddr.h"
+
+in_addr_t string_to_ip_address(char *t)
+{
+	in_addr_t r = inet_addr(t);
+	if (r == INADDR_NONE) {
+		log_fatal("send", "invalid ip address: `%s'", t);
+	}
+	return r;
+}
+
+void add_to_array(char *to_add)
+{
+	if (zconf.number_source_ips >= 256) {
+		// log fatal here
+		log_fatal("parse", "over 256 source IP addresses provided");
+	}
+	log_debug("SEND", "ipaddress: %s\n", to_add);
+	zconf.source_ip_addresses[zconf.number_source_ips] =
+	    string_to_ip_address(to_add);
+	zconf.number_source_ips++;
+}
+
+void parse_source_ip_addresses(char given_string[])
+{
+	char *dash = strchr(given_string, '-');
+	char *comma = strchr(given_string, ',');
+	if (dash && comma) {
+		*comma = '\0';
+		parse_source_ip_addresses(given_string);
+		parse_source_ip_addresses(comma + 1);
+	} else if (comma) {
+		while (comma) {
+			*comma = '\0';
+			add_to_array(given_string);
+			given_string = comma + 1;
+			comma = strchr(given_string, ',');
+			if (!comma) {
+				add_to_array(given_string);
+			}
+		}
+	} else if (dash) {
+		*dash = '\0';
+		log_debug("SEND", "address: %s\n", given_string);
+		log_debug("SEND", "address: %s\n", dash + 1);
+		in_addr_t start = ntohl(string_to_ip_address(given_string));
+		in_addr_t end = ntohl(string_to_ip_address(dash + 1)) + 1;
+		while (start != end) {
+			struct in_addr temp;
+			temp.s_addr = htonl(start);
+			add_to_array(strdup(inet_ntoa(temp)));
+			start++;
+		}
+	} else {
+		add_to_array(given_string);
+	}
+}
+
+// Not all platforms have strlcpy, so we provide our own using strncpy
+size_t cross_platform_strlcpy(char *dst, const char *src, size_t siz)
+{
+	if (siz == 0) // Handle zero size as strlcpy does
+		return strlen(src);
+
+	strncpy(dst, src, siz - 1); // Copy at most size - 1 characters
+	dst[siz - 1] = '\0';	    // Ensure null-termination
+
+	return strlen(src); // Return the length of src
+}
+
+// ========== IPv6 address utilities ==========
+
+ipaddr6_t string_to_ip6_address(char *t)
+{
+	ipaddr6_t r;
+	if (inet_pton(AF_INET6, t, r.addr8) != 1) {
+		log_fatal("send", "invalid IPv6 address: `%s'", t);
+	}
+	return r;
+}
+
+static void add_to_array6(char *to_add)
+{
+	if (zconf.number_source_ip6s >= 256) {
+		log_fatal("parse", "over 256 source IPv6 addresses provided");
+	}
+	log_debug("SEND", "ipv6 address: %s\n", to_add);
+	zconf.source_ip6_addresses[zconf.number_source_ip6s] =
+	    string_to_ip6_address(to_add);
+	zconf.number_source_ip6s++;
+}
+
+void parse_source_ip6_addresses(char given_string[])
+{
+	char *comma = strchr(given_string, ',');
+	if (comma) {
+		while (comma) {
+			*comma = '\0';
+			add_to_array6(given_string);
+			given_string = comma + 1;
+			comma = strchr(given_string, ',');
+			if (!comma) {
+				add_to_array6(given_string);
+			}
+		}
+	} else {
+		add_to_array6(given_string);
+	}
+}
